@@ -14,6 +14,9 @@ import { NPM, NPM_NEEDS_SHELL } from "./prereqs.mjs";
 
 export const API_URL = "http://127.0.0.1:8000/api/v1/bootstrap";
 export const WEB_URL = "http://localhost:3000";
+// The web dev server listens on 127.0.0.1 only. Probe that address directly:
+// `localhost` can resolve to ::1 first, and nothing answers there.
+const WEB_PROBE_URL = "http://127.0.0.1:3000";
 
 const REQUIREMENTS = join("apps", "api", "requirements-dev.txt");
 
@@ -181,7 +184,7 @@ export async function waitForReady({ timeoutMs = 180_000, child } = {}) {
   while (Date.now() < deadline) {
     if (child?.exitCode !== null && child?.exitCode !== undefined) return { ok: false, died: true };
     if (!api) api = await responds(API_URL);
-    if (!web) web = await responds(WEB_URL);
+    if (!web) web = await responds(WEB_PROBE_URL);
     if (api && web) return { ok: true };
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }

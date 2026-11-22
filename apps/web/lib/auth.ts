@@ -91,6 +91,8 @@ export async function beginSignIn(): Promise<void> {
     code_challenge: await challengeFor(verifier),
     code_challenge_method: "S256",
   });
+  // The authorization endpoint is on the identity provider's origin.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
   window.location.assign(`${authorization_endpoint}?${params.toString()}`);
 }
 

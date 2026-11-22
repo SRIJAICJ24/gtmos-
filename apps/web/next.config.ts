@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // The floating dev badge sits on top of the sidebar footer in `npm run dev`.
   devIndicators: false,
+  // `next dev` writes agent-instruction files into the project when it detects
+  // an AI coding tool running it. They are not part of this project.
+  agentRules: false,
   // Standalone emits a self-contained server bundle so the runtime image needs
   // neither node_modules nor a package install.
   output: "standalone",

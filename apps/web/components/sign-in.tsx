@@ -111,9 +111,13 @@ export async function signOut(): Promise<void> {
     const params = new URLSearchParams({
       post_logout_redirect_uri: window.location.origin,
     });
+    // The identity provider's end-session endpoint is on another origin.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign(`${endSession}?${params.toString()}`);
     return;
   }
+  // A full reload, not router.push: no in-memory session state may survive sign-out.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
   window.location.assign("/");
 }
 
