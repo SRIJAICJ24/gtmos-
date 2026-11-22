@@ -127,7 +127,7 @@ class FixtureRepository:
             ("Early Expansion SaaS", "APAC SaaS vendors entering India and building a local GTM motion.", ["B2B SaaS", "APAC", "20-100 employees"], ["Unfamiliar local market", "Low-signal target lists"], ["India expansion", "Partner hiring"]),
         ]
         for index, (name, description, firms, pains, triggers) in enumerate(candidates):
-            icp = ICP(id=_id("icp"), workspace_id=run.workspace_id, research_run_id=run.id, name=name, description=description, firmographics=firms, pains=pains, triggers=triggers, rationale="Matches the confirmed product profile and evidence-backed buying context.", evidence_ids=[evidence_ids[index % len(evidence_ids)]])
+            icp = ICP(id=_id("icp"), workspace_id=run.workspace_id, research_run_id=run.id, name=name, description=description, firmographics=firms, pains=pains, triggers=triggers, qualification_logic=[f"Industry: {firms[0]}", f"Location: {firms[1]}", f"Team size: {firms[2]}", "A criterion with no evidence stays unknown; it never counts as a miss"], rationale="Matches the confirmed product profile and evidence-backed buying context.", evidence_ids=[evidence_ids[index % len(evidence_ids)]])
             self.icps[icp.id] = icp
 
     def list_icps(self, workspace_id: str) -> list[ICP]:

@@ -19,7 +19,7 @@ test("BYOA is the primary mode and discovery is labelled experimental", () => {
     "utf8",
   );
   assert.match(source, /Import accounts/);
-  assert.match(source, /BYOA core · default mode/);
+  assert.match(source, /Bring your own accounts · default mode/);
   assert.match(source, /Experimental discovery/);
   assert.match(source, /Human review required/);
   assert.match(source, /must not be treated as founder-ready by default/);
