@@ -8,11 +8,11 @@ of how well the rest of it is written.
 
 **Deterministic where it matters.** Identity resolution, security decisions,
 qualification rules, score calculation, evidence gating, and permissions are all
-plain code with explicit rules — never an LLM call. An LLM is only used for
-summarisation, research synthesis, claim interpretation, and brief composition —
-places where the output is prose a human reads and judges, not a number the
-system acts on. If you're adding a feature that computes a score, a state
-transition, or an access decision, it must not depend on a model's output.
+plain code with explicit rules — never an LLM call. Today nothing in the
+project calls a model at all. If one is ever added, it may only write prose a
+human reads and judges, never a number the system acts on. If you're adding a
+feature that computes a score, a state transition, or an access decision, it
+must not depend on a model's output.
 `apps/api/app/services/scoring.py` is the reference: every component is a
 plain function with a documented weight, and `_breakdown_missing_aware` treats
 "unknown" as a distinct case from "measured and failing" rather than defaulting

@@ -15,8 +15,8 @@ Please include:
 - The affected file(s)/endpoint(s) if you know them.
 
 You should get an acknowledgement within a few days. There's no bug bounty —
-this is a portfolio project, not a funded product — but real reports get fixed
-and credited.
+this is an unfunded open-source project — but real reports get fixed and
+credited.
 
 ## What counts
 

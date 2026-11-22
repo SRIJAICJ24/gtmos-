@@ -11,17 +11,18 @@ where every claim links to the sentence it came from.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://github.com/SRIJAICJ24/gtmos-/actions/workflows/ci.yml/badge.svg)](https://github.com/SRIJAICJ24/gtmos-/actions/workflows/ci.yml)
-![Tests](https://img.shields.io/badge/tests-539%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-540%20passing-brightgreen)
 ![API keys](https://img.shields.io/badge/API%20keys-none%20needed-blue)
 
 [Try it in one command](#-try-it-in-one-command) ·
 [Take the tour](#-a-5-minute-tour) ·
 [Use your own companies](#-use-it-with-your-own-companies) ·
-[Use it from an AI agent](#-use-it-from-an-ai-agent-mcp)
+[Use it from an AI agent](#-use-it-from-an-ai-agent-mcp) ·
+[FAQ](#-faq)
 
-![GoPilot command center showing six ranked accounts](docs/assets/dashboard.png)
+![A 20-second tour of GoPilot: ranked accounts, an evidence-linked brief, a human-approved draft, an honest "not determined", and a lookalike company caught](docs/assets/tour.gif)
 
-<sub>Every company in these screenshots is made up and lives on a reserved
+<sub>Every company in this tour is made up and lives on a reserved
 <code>.example</code> domain. The app labels it <b>DEMO DATA</b>.</sub>
 
 </div>
@@ -325,8 +326,8 @@ change.
 
 ## ✅ How we know it works
 
-`npm run test` runs **539 tests**: 485 for the backend, gateway and identity
-package, 43 for the web app, and 11 for the setup tool. CI runs them on every
+`npm run test` runs **540 tests**: 485 for the backend, gateway and identity
+package, 43 for the web app, and 12 for the setup tool. CI runs them on every
 push, and tests the one-command setup on Linux, macOS and Windows. Some real
 bugs that were found and fixed:
 
@@ -347,6 +348,41 @@ company websites. Results, including what failed, are in
 comparison with Clay, Common Room, 6sense and others, including where GoPilot is
 *not* better, see
 [docs/product/COMPETITOR_POSITIONING.md](docs/product/COMPETITOR_POSITIONING.md).
+
+---
+
+## ❔ FAQ
+
+**Does it use AI?**
+No. Scores are plain arithmetic and briefs are assembled from the evidence it
+found. Nothing calls a language model, so there's nothing to hallucinate and no
+token bill.
+
+**Where does my data go?**
+Nowhere but your own computer. Demo mode makes no network requests at all. Live
+mode only fetches the public websites of the companies you add, and stores what
+it finds in your own local database. The web app only listens on your own
+machine, not your network.
+
+**Will it email anyone?**
+Never. There is no send feature. You get a draft, you edit and approve it, and
+you send it yourself from your own email.
+
+**Can I use it at work, or build a product on it?**
+Yes. It's MIT-licensed: use it, change it, sell what you build with it. Keep the
+licence notice.
+
+**How is this different from Clay, Apollo or 6sense?**
+Those are large databases and data pipelines. GoPilot is smaller and stricter:
+it reads each company's own site, refuses evidence it can't tie to the right
+company, and tells you what it *doesn't* know. See the
+[honest comparison](docs/product/COMPETITOR_POSITIONING.md), including where
+they're better.
+
+**Something's broken.**
+[Open an issue](https://github.com/SRIJAICJ24/gtmos-/issues/new/choose) with
+what you ran and what the terminal printed. Security problems go through
+[SECURITY.md](SECURITY.md) instead.
 
 ---
 
@@ -428,7 +464,9 @@ is very welcome.
 
 - **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md), including the design
   rules every pull request is checked against.
+- **Code of conduct:** be kind. The short version is in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 - **Security:** report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+- **What's new:** see [CHANGELOG.md](CHANGELOG.md).
 - **License:** [MIT](LICENSE). Use it, change it, ship it.
 
 <div align="center">
