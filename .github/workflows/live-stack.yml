@@ -151,7 +151,10 @@ jobs:
           for _ in $(seq 1 150); do
             api=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:8000/api/v1/product-modes || true)
             web=$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:3000 || true)
-            if [ -n "$api" ] && [ "$api" != "000" ] && [ "$web" = "200" ]; then ready=1; break; fi
+            # Also wait for the CLI's own "running" banner: it polls on its own
+            # schedule, so the servers can answer us a moment before it notices.
+            if [ -n "$api" ] && [ "$api" != "000" ] && [ "$web" = "200" ] \
+               && grep -q "GoPilot is running" gopilot.log; then ready=1; break; fi
             sleep 2
           done
           echo "----- gopilot output -----"; cat gopilot.log; echo "--------------------------"
