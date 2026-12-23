@@ -27,7 +27,7 @@ class _Page:
     def __init__(self, text: str) -> None:
         self.text, self.requested = text, ""
 
-    async def fetch(self, request: FetchRequest, *, byte_limit: int | None = None) -> SourceDocumentInput:
+    async def fetch(self, request: FetchRequest, **_: object) -> SourceDocumentInput:
         self.requested = str(request.url)
         return SourceDocumentInput(
             platform="web", source_type="webpage", backend="test", url=request.url,

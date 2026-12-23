@@ -11,10 +11,11 @@ where every claim links to the sentence it came from.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://github.com/SRIJAICJ24/gtmos-/actions/workflows/ci.yml/badge.svg)](https://github.com/SRIJAICJ24/gtmos-/actions/workflows/ci.yml)
-![Tests](https://img.shields.io/badge/tests-574%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-674%20passing-brightgreen)
 ![API keys](https://img.shields.io/badge/API%20keys-none%20needed-blue)
 
 [Try it in one command](#-try-it-in-one-command) ·
+[GTM Radar](#-gtm-radar) ·
 [Take the tour](#-a-5-minute-tour) ·
 [Use your own companies](#-use-it-with-your-own-companies) ·
 [Connect your AI assistant](#-use-it-from-an-ai-agent-mcp) ·
@@ -36,10 +37,11 @@ GoPilot:
 
 | Step | What happens | Why it matters |
 |---|---|---|
-| 🔎 **Reads** | Fetches the company's own pages: homepage, about, careers, news | You see what the company says about itself, not a database guess |
+| 🔎 **Reads** | The company's own pages, news feed and job board | You see what the company publishes itself, not a database guess |
 | 🛡️ **Checks identity** | Throws out evidence that belongs to a *different* company with a similar name | You never write to a company about funding it didn't raise |
 | 🧮 **Scores** | **Fit** (do they match who you sell to?), **Intent** (is something happening *now*?), **Confidence** (how much did we actually read?) | Plain arithmetic you can inspect. No AI makes up a number |
 | ❓ **Admits gaps** | Missing information shows as **"Not determined"**, never as a fake 0 | A company isn't marked as a poor fit just because its site was down |
+| 📡 **Watches** | Checks each company again every week and puts launches, funding and hiring on a dated timeline | You hear about a reason to get in touch while it's still fresh |
 | 📝 **Writes a brief** | Summary, evidence, unknowns, risks, next step, plus a draft message only when the evidence supports one | Every sentence links to its source |
 | ✋ **Waits for you** | Nothing is ever sent. You edit, approve or reject | You stay in control |
 
@@ -91,6 +93,36 @@ workspace of six made-up companies, already researched and scored.
 | Still stuck | [Open an issue](https://github.com/SRIJAICJ24/gtmos-/issues) and paste what the terminal printed. |
 
 </details>
+
+---
+
+## 📡 GTM Radar
+
+**What happened at your companies, and who should you contact because of it?**
+
+![GTM Radar: who to contact now, and a dated timeline of events with their sources](docs/assets/radar.png)
+
+Every event has a date and a link to where the company published it. In a test on
+four real companies, it took 18 seconds to find 17 events, such as:
+
+> **Grafana Labs** posted 11 sales roles in the last 30 days
+> **Supabase**: Realtime Replay is now generally available
+> **Render** posted 2 people and recruiting roles, including Head of Talent
+
+It said three were worth contacting. It left out the fourth, Basecamp, because
+nothing had happened there recently.
+
+- **Where it looks:** the company's own news feed, and its Greenhouse, Lever or
+  Ashby job board. A job board counts only when the company's own website links
+  to it, so a namesake's hiring never ends up on the wrong company.
+- **What it ignores:** how-to posts, comparisons and other companies' news. On 46
+  companies it had never seen, 22 of the 24 posts it picked as events were right.
+  It's strict on purpose, so it will miss some.
+- **Every week:** in live mode it checks each company again while GoPilot is
+  running. Set `WATCH_EVERY_DAYS` to change that, or `0` to turn it off.
+- **Share it:** **Copy briefing** gives you a summary to paste into Slack, Notion
+  or an email. Or [ask your AI assistant](#-use-it-from-an-ai-agent-mcp) *"what
+  happened at my companies this week?"*
 
 ---
 
@@ -162,8 +194,8 @@ go to **Import accounts** and upload [`examples/accounts.csv`](examples/accounts
 ## 🏢 Use it with your own companies
 
 The demo shows what the app does. To research **real** companies, switch to live
-mode. It still needs **no API keys**, because it reads each company's own
-website directly.
+mode. It still needs **no API keys**, because it reads what each company
+publishes itself.
 
 **1. Start live mode.** This also needs [Docker Desktop](https://www.docker.com/products/docker-desktop/),
 which runs the database:
@@ -176,8 +208,9 @@ Choose **Live research**. If Docker is running, GoPilot offers to start the
 database for you.
 
 **2. Describe what you sell.** The first screen asks for your company, your
-product, and who you sell to (for example *"Founder-led B2B SaaS companies in
-India, 10–50 people"*). This is what **Fit** is measured against.
+product, and who you sell to (for example *"Software companies in the US"* or
+*"Dental clinics in Canada, under 50 employees"*). **Fit** is measured against
+exactly this: the kind of company, the place and the size you name.
 
 **3. Click "Start live research"** on the **Product profile** page. This turns
 your description into the target profile your accounts are scored against.
@@ -235,7 +268,7 @@ core workflow doesn't use it.
 | | **Demo** (`npx gopilot -y`) | **Live** |
 |---|---|---|
 | Companies | 6 made-up ones, already researched | Yours |
-| Internet access | None | Reads each company's own site |
+| Internet access | None | Reads each company's site, news feed and job board |
 | Needs | Nothing extra | Postgres + Redis (Docker starts them for you) |
 | API keys | None | None |
 | Labelled | **DEMO DATA** | **LIVE PUBLIC DATA** |
@@ -267,7 +300,7 @@ running, and restart the assistant.
 |---|---|
 | Add companies | Send anything, to anyone |
 | Research them (needs [live mode](#-use-it-with-your-own-companies)) | Approve, edit or even read a draft message |
-| Say who to contact, and who isn't ready and why | Mark a company ready to contact |
+| Tell you what happened this week, and who to contact because of it | Mark a company ready to contact |
 | Read any brief with its sources | Change a score |
 | Flag a company for you to look at | Export a company you haven't approved |
 
@@ -282,7 +315,7 @@ it says no: same name, different domain, no proven link.
 
 <sub>Tested against the MCP protocol directly, both the current version
 (2026-07-28) and the older ones, not separately inside each client listed. All
-nine tools are described in [services/mcp_server](services/mcp_server).</sub>
+ten tools are described in [services/mcp_server](services/mcp_server).</sub>
 
 ---
 
@@ -333,8 +366,8 @@ change.
 
 ## ✅ How we know it works
 
-`npm run test` runs **574 tests**: 517 for the backend, gateway and identity
-package, 43 for the web app, and 14 for the setup tool. CI runs them on every
+`npm run test` runs **674 tests**: 615 for the backend, gateway and identity
+package, 45 for the web app, and 14 for the setup tool. CI runs them on every
 push, and tests the one-command setup on Linux, macOS and Windows. Some real
 bugs that were found and fixed:
 
@@ -342,6 +375,9 @@ bugs that were found and fixed:
   company with *no* fit evidence got a confident 0, which dropped fly.io's
   priority from 64 to 29. Fixed and pinned by a test built from that exact case.
   [Full write-up](docs/qa/LIVE_E2E_FINDINGS.md#2-p0--unknown-fit-was-scored-as-zero-and-it-changed-the-ranking-fixed).
+- **Only one market could ever qualify.** Live mode required a mention of India,
+  whatever target market you typed, so nobody selling elsewhere was ever told a
+  company was ready. Criteria now come from your own words.
 - **Location guessed from a passing mention.** Companies whose site merely
   offered an "India" region were labelled India-based. Location now has to be
   stated outright ("headquartered in …") or it stays unknown.
@@ -368,8 +404,9 @@ to operate it, but the assistant never decides a score.
 
 **Where does my data go?**
 Nowhere but your own computer. Demo mode makes no network requests at all. Live
-mode only fetches the public websites of the companies you add, and stores what
-it finds in your own local database. The web app only listens on your own
+mode only fetches the public websites, news feeds and job boards of the
+companies you add, follows each site's robots.txt, and stores what it finds in
+your own local database. The web app only listens on your own
 machine, not your network. If you connect an AI assistant, whatever it reads
 from GoPilot goes to that assistant's provider, under their terms.
 
@@ -383,7 +420,7 @@ licence notice.
 
 **How is this different from Clay, Apollo or 6sense?**
 Those are large databases and data pipelines. GoPilot is smaller and stricter:
-it reads each company's own site, refuses evidence it can't tie to the right
+it reads what each company publishes itself, refuses evidence it can't tie to the right
 company, and tells you what it *doesn't* know. See the
 [honest comparison](docs/product/COMPETITOR_POSITIONING.md), including where
 they're better.

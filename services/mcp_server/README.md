@@ -22,6 +22,7 @@ live mode (`npx gopilot --reconfigure`).
 | tool | changes data | what it does |
 |---|---|---|
 | `top_accounts` | no | Who to contact and why, with evidence, and who is not ready and what they need. |
+| `gtm_radar` | no | What happened at every watched company in the last 1 to 120 days, dated and sourced, and who is worth contacting because of it. |
 | `add_accounts` | **yes** | Add up to 50 companies by name and website, tagged `added-by-assistant`. |
 | `research_accounts` | **yes** | Start background research on up to 10. Returns a `research_id` for each. Live mode only. |
 | `get_research_status` | no | `in_progress`, `done`, `failed` or `website_not_verified` for each `research_id`. |
@@ -42,7 +43,7 @@ assistant is exactly where that would quietly erode, so it is enforced rather
 than documented:
 
 - **A list of permitted requests.** [`client.py`](client.py) names every request
-  the server can make: three reads and three writes. Approving or editing a draft
+  the server can make: four reads and three writes. Approving or editing a draft
   and changing an account's state are `PATCH` requests, and none is on the list.
   Ids are matched strictly, so one cannot steer a request to another endpoint.
 - **Drafts are not readable.** An assistant holding the text could send it with

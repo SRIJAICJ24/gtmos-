@@ -1657,6 +1657,7 @@ GATEWAY_CODE_TO_OUTCOME: dict[str, RetrievalOutcome] = {
     "FETCH_TIMEOUT": RetrievalOutcome.TIMED_OUT,
     "RATE_LIMITED": RetrievalOutcome.RATE_LIMITED,
     "URL_POLICY_BLOCKED": RetrievalOutcome.BLOCKED_BY_POLICY,
+    "ROBOTS_DISALLOWED": RetrievalOutcome.BLOCKED_BY_POLICY,
     "UNSUPPORTED_CONTENT_TYPE": RetrievalOutcome.UNSUPPORTED_CONTENT,
 }
 

@@ -3,10 +3,19 @@
 All notable changes to GoPilot are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-24
+
+GoPilot becomes an agent: it watches your companies, and your AI assistant can
+run it.
 
 ### Added
 
+- **GTM Radar.** A dated, sourced timeline of launches, funding, leadership
+  changes, expansion and hiring at every company you watch, and who is worth
+  contacting because of it. Each company is checked again weekly in live mode.
+  Copy it as a briefing, or ask your assistant.
+- Reads each company's news feed, and its Greenhouse, Lever or Ashby job board
+  when its own website links to one.
 - **AI assistants can operate GoPilot.** `npx gopilot mcp` connects it to any MCP
   client, which can then add companies, research them, ask who to contact and
   why, flag a company, and export what you have approved. It cannot send
@@ -19,6 +28,18 @@ All notable changes to GoPilot are listed here. Versions follow
 - The MCP server reported every API error, such as an unknown company, as
   "could not reach the API".
 - Company names with accents were garbled on Windows when sent by an assistant.
+- Live mode could only recommend companies with a connection to India, whatever
+  target market you described. It now uses the industry, places and size you type.
+- After a couple of dozen companies, live research stopped opening websites and
+  reported every new one as "website not verified".
+- News feeds in Atom format lost their dates, and feeds with headlines only were
+  ignored.
+- robots.txt was promised in the source policy but never checked. It is now.
+
+### Changed
+
+- A company is "ready to contact" only with a dated event from the last 120 days.
+  An undated page used to be enough.
 
 ## [0.1.0] - 2026-11-22
 
@@ -53,4 +74,5 @@ The first public release.
   background, and the review form's fields ran together on one line.
 - `npx gopilot` failed with "Permission denied" on Linux and macOS.
 
+[0.2.0]: https://github.com/SRIJAICJ24/gtmos-/releases/tag/v0.2.0
 [0.1.0]: https://github.com/SRIJAICJ24/gtmos-/releases/tag/v0.1.0

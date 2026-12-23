@@ -96,6 +96,7 @@ class JobBoardAdapter:
                 max_bytes=5_000_000,
             ),
             byte_limit=5_000_000,
+            documented_api=True,
         )
         try:
             payload = json.loads(document.text)

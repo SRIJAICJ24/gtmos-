@@ -398,7 +398,7 @@ const RETRIEVAL_LABELS: Record<RetrievalOutcome, string> = {
   UNAVAILABLE: "Could not be reached",
   TIMED_OUT: "Timed out",
   RATE_LIMITED: "Rate limited by the site",
-  BLOCKED_BY_POLICY: "Blocked by the safety policy",
+  BLOCKED_BY_POLICY: "Not allowed, so not read",
   UNSUPPORTED_CONTENT: "Not a readable document",
   CROSS_DOMAIN_REDIRECT: "Redirected off the company domain",
 };

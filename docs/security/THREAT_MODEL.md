@@ -11,5 +11,8 @@ delimiting/classification, deterministic policy-owned scoring, redacted structur
 logs, explicit approval transitions, and formula-safe exports. Production config
 rejects demo auth and fixtures.
 
-Residual risk: live upstream behavior and robots/terms vary. Adapters are disabled
+A hostile robots.txt cannot stall the gateway: its patterns are matched by a single
+forward scan, never compiled into a regular expression.
+
+Residual risk: live upstream behavior and terms vary. Adapters are disabled
 unless configured and capability health never implies legal permission to fetch.

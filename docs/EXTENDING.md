@@ -119,7 +119,10 @@ value is in showing your work.
 
 `FOUNDER_READY` is the gate that permits outreach copy to exist at all. It is
 earned from evidence, never granted: a direct `PATCH` attempting to set it
-returns 409, verified live. If you add a state, decide explicitly whether it may
+returns 409, verified live. It also needs a dated event from the last 120 days
+([`company_events.py`](../apps/api/app/services/company_events.py), where event
+rules live) and a fit with the market the user typed
+([`target_market.py`](../apps/api/app/services/target_market.py)). If you add a state, decide explicitly whether it may
 expose outreach copy, and keep the 409 behaviour for anything that does.
 
 ## Seam 5 — Add an API endpoint

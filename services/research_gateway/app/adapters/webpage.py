@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime
 from html.parser import HTMLParser
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from pydantic import HttpUrl
@@ -12,6 +12,7 @@ from services.research_gateway.app.config import settings
 from services.research_gateway.app.errors import GatewayAdapterError
 from services.research_gateway.app.normalization import canonicalize_url, normalize_whitespace
 from services.research_gateway.app.schemas import AdapterHealth, FetchRequest, SourceDocumentInput
+from services.research_gateway.app.security import robots
 from services.research_gateway.app.security.content import classify_untrusted_content
 from services.research_gateway.app.security.url_policy import (
     ResolvedTarget,
@@ -134,6 +135,45 @@ def _pinned_request(client: httpx.AsyncClient, target: ResolvedTarget) -> httpx.
 class WebPageAdapter:
     name = "web"
 
+    def __init__(self) -> None:
+        self._robots = robots.RobotsCache()
+
+    async def _robots_rules(
+        self, client: httpx.AsyncClient, origin: str
+    ) -> robots.Rules:
+        cached = self._robots.get(origin)
+        if cached is not None:
+            return cached
+        rules: robots.Rules = []
+        url = f"{origin}/robots.txt"
+        for _ in range(settings.max_redirects + 1):
+            try:
+                request = _pinned_request(client, resolve_public_url(url))
+            except UnsafeUrlError:
+                break
+            async with client.stream(
+                request.method, request.url, headers=request.headers,
+                extensions=request.extensions,
+            ) as response:
+                location = response.headers.get("location")
+                if response.status_code in {301, 302, 303, 307, 308} and location:
+                    url = urljoin(url, location)
+                    continue
+                if response.status_code >= 500:
+                    # The standard: if a site cannot say, assume it says no.
+                    rules = [(False, "/")]
+                elif response.status_code < 300:
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        body.extend(chunk)
+                        if len(body) >= robots.MAX_BYTES:
+                            break
+                    text = bytes(body[: robots.MAX_BYTES]).decode("utf-8", "replace")
+                    rules = robots.parse(text, settings.user_agent.split("/", 1)[0])
+            break  # any other status means the site publishes no rules
+        self._robots.put(origin, rules)
+        return rules
+
     async def health(self) -> AdapterHealth:
         return AdapterHealth(
             adapter=self.name,
@@ -143,9 +183,17 @@ class WebPageAdapter:
         )
 
     async def fetch(
-        self, request: FetchRequest, *, byte_limit: int | None = None
+        self,
+        request: FetchRequest,
+        *,
+        byte_limit: int | None = None,
+        documented_api: bool = False,
     ) -> SourceDocumentInput:
-        """`byte_limit` is for adapters in this package; callers cannot set it."""
+        """The keyword options are for adapters here; gateway callers cannot set them.
+
+        `documented_api` marks an endpoint its operator publishes for programs to
+        call. robots.txt is about crawling pages, so it does not apply there.
+        """
         url = str(request.url)
         max_bytes = min(request.max_bytes, byte_limit or settings.default_max_bytes)
         headers = {
@@ -171,6 +219,15 @@ class WebPageAdapter:
                         raise GatewayAdapterError(
                             "URL_POLICY_BLOCKED", str(exc)
                         ) from exc
+                    site = urlsplit(url)
+                    if not documented_api and not robots.allowed(
+                        await self._robots_rules(client, f"{site.scheme}://{site.netloc}"),
+                        url,
+                    ):
+                        raise GatewayAdapterError(
+                            "ROBOTS_DISALLOWED",
+                            "The site's robots.txt asks tools not to read this page",
+                        )
                     pinned = _pinned_request(client, target)
                     async with client.stream(
                         pinned.method,
