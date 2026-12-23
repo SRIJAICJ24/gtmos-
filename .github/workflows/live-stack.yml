@@ -172,6 +172,9 @@ jobs:
             || { echo "::error::CLI did not report live mode"; exit 1; }
           echo "confirmed: Docker infra started and migrations applied by the CLI"
 
+      - name: An AI assistant can research real companies, and approve none
+        run: python scripts/verify_mcp_agent.py
+
       - name: Logs
         if: always()
         run: |

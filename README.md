@@ -11,13 +11,13 @@ where every claim links to the sentence it came from.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://github.com/SRIJAICJ24/gtmos-/actions/workflows/ci.yml/badge.svg)](https://github.com/SRIJAICJ24/gtmos-/actions/workflows/ci.yml)
-![Tests](https://img.shields.io/badge/tests-540%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-574%20passing-brightgreen)
 ![API keys](https://img.shields.io/badge/API%20keys-none%20needed-blue)
 
 [Try it in one command](#-try-it-in-one-command) ·
 [Take the tour](#-a-5-minute-tour) ·
 [Use your own companies](#-use-it-with-your-own-companies) ·
-[Use it from an AI agent](#-use-it-from-an-ai-agent-mcp) ·
+[Connect your AI assistant](#-use-it-from-an-ai-agent-mcp) ·
 [FAQ](#-faq)
 
 ![A 20-second tour of GoPilot: ranked accounts, an evidence-linked brief, a human-approved draft, an honest "not determined", and a lookalike company caught](docs/assets/tour.gif)
@@ -244,38 +244,45 @@ core workflow doesn't use it.
 
 ## 🤖 Use it from an AI agent (MCP)
 
-GoPilot includes an [MCP server](services/mcp_server), so Cursor, Windsurf, Zed,
-Cline or any other MCP client can use it:
+Connect GoPilot to the AI assistant you already use, and let it do the legwork:
 
-```json
-{
-  "mcpServers": {
-    "gopilot": {
-      "command": "python",
-      "args": ["-m", "services.mcp_server.main"],
-      "cwd": "/absolute/path/to/gtmos-",
-      "env": { "PYTHONPATH": "/absolute/path/to/gtmos-" }
-    }
-  }
-}
+> **You:** Add posthog.com and basecamp.com, research them, and tell me who I
+> should contact this week and why.
+>
+> **Your assistant:** adds both, waits for the research to finish, reads the
+> briefs, and answers with the passage and source URL behind every reason. If
+> neither has enough evidence, it says that instead.
+
+**To connect it,** run this in the project folder:
+
+```bash
+npx gopilot mcp
 ```
 
-It has three tools. `list_accounts` and `get_account_brief` read from a running
-GoPilot (the demo works). `check_entity_attachment` needs **nothing running**:
+It prints a config with your real paths filled in. Paste it into the MCP
+settings of Cursor, Windsurf, Zed, Cline or any other MCP client, keep GoPilot
+running, and restart the assistant.
 
-> **You:** I found a Series B announcement on optivian.cloud. Can I use it as
-> evidence about optivian.ai?
->
-> **Agent** *(calls `check_entity_attachment`)*: No. It's
-> `UNATTACHED_ENTITY_AMBIGUOUS`: same name, different domain, and no proven
-> relationship between them. Using it would report a funding round optivian.ai
-> never raised.
+| It can | It cannot |
+|---|---|
+| Add companies | Send anything, to anyone |
+| Research them (needs [live mode](#-use-it-with-your-own-companies)) | Approve, edit or even read a draft message |
+| Say who to contact, and who isn't ready and why | Mark a company ready to contact |
+| Read any brief with its sources | Change a score |
+| Flag a company for you to look at | Export a company you haven't approved |
 
-**Read-only by design.** No tool can approve, send or change anything. Those
-tools don't exist, and the server only makes `GET` requests. Tests check both.
+The right-hand column isn't a polite request to the AI. The server holds a
+[short list of permitted requests](services/mcp_server/client.py), and none of
+those things is on it. Tests fail if one is added. For a version that can't
+change anything at all, set `GOPILOT_MCP_READ_ONLY=1`.
 
-<sub>Tested against the MCP protocol directly (handshake, `tools/list`,
-`tools/call`), not separately inside each client listed.</sub>
+One tool, `check_entity_attachment`, works with nothing else running. Ask it
+whether a funding story on `optivian.cloud` can be used about `optivian.ai`, and
+it says no: same name, different domain, no proven link.
+
+<sub>Tested against the MCP protocol directly, both the current version
+(2026-07-28) and the older ones, not separately inside each client listed. All
+nine tools are described in [services/mcp_server](services/mcp_server).</sub>
 
 ---
 
@@ -326,8 +333,8 @@ change.
 
 ## ✅ How we know it works
 
-`npm run test` runs **540 tests**: 485 for the backend, gateway and identity
-package, 43 for the web app, and 12 for the setup tool. CI runs them on every
+`npm run test` runs **574 tests**: 517 for the backend, gateway and identity
+package, 43 for the web app, and 14 for the setup tool. CI runs them on every
 push, and tests the one-command setup on Linux, macOS and Windows. Some real
 bugs that were found and fixed:
 
@@ -356,13 +363,15 @@ comparison with Clay, Common Room, 6sense and others, including where GoPilot is
 **Does it use AI?**
 No. Scores are plain arithmetic and briefs are assembled from the evidence it
 found. Nothing calls a language model, so there's nothing to hallucinate and no
-token bill.
+token bill. You can [connect your own AI assistant](#-use-it-from-an-ai-agent-mcp)
+to operate it, but the assistant never decides a score.
 
 **Where does my data go?**
 Nowhere but your own computer. Demo mode makes no network requests at all. Live
 mode only fetches the public websites of the companies you add, and stores what
 it finds in your own local database. The web app only listens on your own
-machine, not your network.
+machine, not your network. If you connect an AI assistant, whatever it reads
+from GoPilot goes to that assistant's provider, under their terms.
 
 **Will it email anyone?**
 Never. There is no send feature. You get a draft, you edit and approve it, and
@@ -437,7 +446,7 @@ npm run test         # all tests
 npm run lint         # ruff + eslint
 npm run typecheck    # mypy + tsc
 npm run build        # production web build
-npm run mcp          # MCP server over stdio
+npx gopilot mcp      # connect an AI assistant
 ```
 
 </details>

@@ -24,6 +24,7 @@ import {
   atLeast,
   parseVersion,
 } from "../lib/prereqs.mjs";
+import { clientConfig } from "../lib/mcp.mjs";
 import { MODES, readConfig, writeConfig } from "../lib/wizard.mjs";
 
 function scratch() {
@@ -171,4 +172,39 @@ test("the CLI entry point is committed executable", () => {
   });
   if (out.status !== 0 || !out.stdout) return; // not a git checkout (e.g. a tarball)
   assert.match(out.stdout, /^100755 /, "run: git update-index --chmod=+x cli/gopilot.mjs");
+});
+
+const ROOT = join(import.meta.dirname, "..", "..");
+
+test("the assistant config points at this checkout, not at a name on npm", () => {
+  const { command, args } = clientConfig("/work/gopilot", "/usr/bin/node").mcpServers.gopilot;
+  assert.equal(command, "/usr/bin/node");
+  assert.deepEqual(args, [join("/work/gopilot", "cli", "gopilot.mjs"), "mcp"]);
+});
+
+test("`gopilot mcp` serves from any directory and exits when the client leaves", () => {
+  const elsewhere = scratch();
+  try {
+    const { command, args } = clientConfig(ROOT).mcpServers.gopilot;
+    const requests = [
+      { id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } },
+      { id: 2, method: "tools/list" },
+      // Non-ASCII on purpose: Windows would otherwise decode it as cp1252.
+      { id: 3, method: "tools/call", params: { name: "Mjölnir" } },
+    ];
+    const run = spawnSync(command, args, {
+      cwd: elsewhere,
+      encoding: "utf8",
+      timeout: 30_000,
+      input: requests.map((r) => `${JSON.stringify({ jsonrpc: "2.0", ...r })}\n`).join(""),
+    });
+    assert.equal(run.status, 0, run.stderr);
+    // Every line must parse: a stray banner on stdout breaks real clients.
+    const [hello, list, unknown] = run.stdout.trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(hello.result.serverInfo.name, "gopilot");
+    assert.ok(list.result.tools.some((tool) => tool.name === "top_accounts"));
+    assert.equal(unknown.error.message, "Unknown tool: Mjölnir");
+  } finally {
+    rmSync(elsewhere, { recursive: true, force: true });
+  }
 });

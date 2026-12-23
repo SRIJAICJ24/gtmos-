@@ -24,6 +24,7 @@ import {
   detectDocker,
   findPython,
 } from "./lib/prereqs.mjs";
+import { runMcp } from "./lib/mcp.mjs";
 import { MODES, interactive, readConfig, runWizard, writeConfig } from "./lib/wizard.mjs";
 import {
   WEB_URL,
@@ -44,7 +45,8 @@ const HELP = `
   gopilot -- start GoPilot locally
 
   Usage
-    npx gopilot [options]
+    npx gopilot [options]   Start the app.
+    npx gopilot mcp         Connect it to an AI assistant (prints the config).
 
   Options
     -y, --yes          Accept defaults (Demo mode). No prompts.
@@ -61,6 +63,7 @@ const HELP = `
 function parseArgs(argv) {
   const flags = new Set(argv.slice(2));
   return {
+    mcp: argv[2] === "mcp",
     yes: flags.has("-y") || flags.has("--yes"),
     reconfigure: flags.has("--reconfigure"),
     noOpen: flags.has("--no-open"),
@@ -77,6 +80,10 @@ async function main() {
   const options = parseArgs(process.argv);
   if (options.help) {
     console.log(HELP);
+    return;
+  }
+  if (options.mcp) {
+    runMcp(ROOT);
     return;
   }
 

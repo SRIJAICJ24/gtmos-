@@ -3,6 +3,23 @@
 All notable changes to GoPilot are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- **AI assistants can operate GoPilot.** `npx gopilot mcp` connects it to any MCP
+  client, which can then add companies, research them, ask who to contact and
+  why, flag a company, and export what you have approved. It cannot send
+  anything, approve or read a draft, mark a company ready, or change a score.
+- `GOPILOT_MCP_READ_ONLY=1` removes every tool that changes data.
+- Support for the 2026-07-28 version of MCP, alongside the older ones.
+
+### Fixed
+
+- The MCP server reported every API error, such as an unknown company, as
+  "could not reach the API".
+- Company names with accents were garbled on Windows when sent by an assistant.
+
 ## [0.1.0] - 2026-11-22
 
 The first public release.
