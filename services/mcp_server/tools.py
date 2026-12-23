@@ -237,6 +237,22 @@ def top_accounts(arguments: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def gtm_radar(arguments: dict[str, Any]) -> dict[str, Any]:
+    days = int(arguments.get("days", 30))
+    if not 1 <= days <= 120:
+        raise ValueError("days must be between 1 and 120")
+    data = client.get_json(f"/briefing?days={days}")
+    return {
+        "note": UNTRUSTED_NOTE,
+        **{key: value for key, value in data.items() if key != "markdown"},
+        "next": (
+            "Give the date and source URL with each event. Only contact_now has "
+            "both a confirmed fit and a recent event; the rest is news, not a "
+            "recommendation. If nothing happened, say so."
+        ),
+    }
+
+
 def export_approved_accounts(arguments: dict[str, Any]) -> dict[str, Any]:
     del arguments
     text = client.request("GET", "/exports/accounts.csv")
@@ -415,6 +431,27 @@ TOOLS: list[dict[str, Any]] = [
         },
         "annotations": _READS,
         "handler": top_accounts,
+    },
+    {
+        "name": "gtm_radar",
+        "title": "What's new",
+        "description": (
+            "Answer 'what happened at my companies this week?'. A dated timeline of "
+            "launches, funding, leadership changes, expansion and hiring at every "
+            "watched company, each with its source, plus who is worth contacting "
+            "now because of it."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer", "minimum": 1, "maximum": 120, "default": 30,
+                    "description": "How far back to look. Use 7 for a weekly briefing.",
+                },
+            },
+        },
+        "annotations": _READS,
+        "handler": gtm_radar,
     },
     {
         "name": "add_accounts",

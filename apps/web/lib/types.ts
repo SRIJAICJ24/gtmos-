@@ -20,6 +20,9 @@ export interface Workspace { id: string; name: string }
 export interface Capability { channel: string; status: "available" | "degraded" | "unavailable"; backend?: string; version?: string; detail?: string }
 export interface ModeAvailability { default_mode: "BYOA_CORE"; byoa_core: "AVAILABLE"; autonomous_discovery_experimental: "AVAILABLE" | "CONFIGURATION_REQUIRED"; search_provider_configured: boolean; primary_provider: "EXA" | "TAVILY" | "NONE"; message: string }
 export interface RetentionPolicy { research_retention_days: number; automatic_deletion: boolean; summary: string }
+export interface RadarEvent { account_id: string; account_name: string; kind: string; statement: string; happened_at: string; source_url: string; passage: string }
+export interface RadarPick { account_id: string; account_name: string; domain: string; priority: number; because: RadarEvent }
+export interface RadarBriefing { generated_at: string; since: string; days: number; watched: number; quiet: number; contact_now: RadarPick[]; events: RadarEvent[]; more_events: number; needs_identity_review: string[]; not_researched: string[]; markdown: string }
 export interface Bootstrap { retention?: RetentionPolicy; mode: string; demo_data: boolean; product_mode: ProductMode; mode_availability: ModeAvailability; provider_message: string; workspace: Workspace; product: Product | null; research_run: ResearchRun | null; icps: ICP[]; accounts: Account[]; approval_count: number; capabilities?: Capability[] }
 export type RetrievalOutcome = "RETRIEVED" | "TRUNCATED" | "NOT_FOUND" | "FORBIDDEN" | "UNAVAILABLE" | "TIMED_OUT" | "RATE_LIMITED" | "BLOCKED_BY_POLICY" | "UNSUPPORTED_CONTENT" | "CROSS_DOMAIN_REDIRECT";
 export interface RetrievalAttempt { url: string; outcome: RetrievalOutcome; detail?: string | null }

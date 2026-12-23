@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -9,7 +9,7 @@ import pytest_asyncio
 from pydantic import HttpUrl
 from sqlalchemy import select
 
-from apps.api.app.db.models import EvidenceFactRow, SourceDocumentRow
+from apps.api.app.db.models import AccountRow, EvidenceFactRow, SourceDocumentRow
 from apps.api.app.db.session import SessionFactory, dispose_engine
 from apps.api.app.domain.models import (
     AccountImportRecord,
@@ -21,12 +21,17 @@ from apps.api.app.domain.models import (
 from apps.api.app.jobs.queue import ResearchJob, decode_job, enqueue_job
 from apps.api.app.providers.live import LiveResearchProvider
 from apps.api.app.repositories.postgres import repository
+from apps.api.app.services.briefing import build_briefing
 from apps.api.app.services.live_research import (
+    accounts_due_for_a_check,
     discover_accounts,
     execute_research,
     research_account,
 )
 from services.research_gateway.app.schemas import (
+    JobBoardProvider,
+    JobListing,
+    JobsResponse,
     SearchResponse,
     SearchResult,
     SourceDocumentInput,
@@ -246,6 +251,146 @@ async def test_byoa_import_to_brief_without_search_provider() -> None:
         assert brief.sources
         assert brief.verified_facts
         assert all(not source.demo_data for source in brief.sources)
+
+
+class CompanyWithNewsTransport(LiveResearchProvider):
+    """A US company that says little on its pages, but publishes news and jobs."""
+
+    async def fetch(
+        self, *, workspace_id: str, research_run_id: str, url: str
+    ) -> SourceDocumentInput:
+        del workspace_id, research_run_id
+        return SourceDocumentInput(
+            platform="web",
+            source_type="webpage",
+            backend="controlled-integration-transport",
+            url=HttpUrl(url),
+            canonical_url=HttpUrl(url),
+            title="Acme Cloud",
+            content_type="text/html",
+            text=f"Acme Cloud is the software platform teams use to ship reliable APIs. {url}",
+            metadata={
+                "feeds": ["https://acme-cloud.com/rss.xml"],
+                "job_boards": [{"provider": "ashby", "board": "acme-cloud"}],
+            },
+        )
+
+    async def feed(
+        self, *, workspace_id: str, research_run_id: str, url: str, limit: int = 30
+    ) -> list[SourceDocumentInput]:
+        del workspace_id, research_run_id, limit
+        assert url == "https://acme-cloud.com/rss.xml"
+        return [
+            SourceDocumentInput(
+                platform="rss",
+                source_type="feed_entry",
+                backend="feedparser",
+                url=HttpUrl(f"https://acme-cloud.com/news/{index}"),
+                canonical_url=HttpUrl(f"https://acme-cloud.com/news/{index}"),
+                title=title,
+                published_at=datetime.now(UTC) - timedelta(days=5),
+                content_type="text/plain",
+                text=title,
+            )
+            for index, title in enumerate(
+                ("How to test your APIs", "Acme Cloud raises $20M Series A")
+            )
+        ]
+
+    async def jobs(
+        self,
+        *,
+        workspace_id: str,
+        research_run_id: str,
+        provider: JobBoardProvider,
+        board: str,
+    ) -> JobsResponse:
+        del workspace_id, research_run_id, provider
+        return JobsResponse(
+            status="completed",
+            board_url=HttpUrl(f"https://jobs.ashbyhq.com/{board}"),
+            jobs=[
+                JobListing(
+                    title=title,
+                    location="Remote, US",
+                    url=HttpUrl(f"https://jobs.ashbyhq.com/{board}/{index}"),
+                    published_at=datetime.now(UTC) - timedelta(days=2),
+                )
+                for index, title in enumerate(("Account Executive", "Sales Engineer"))
+            ],
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_us_company_with_real_news_is_ready_to_contact() -> None:
+    """End to end, for a market outside India, after the old page budget is spent.
+
+    Two defects made this impossible: qualification required an India connection
+    whatever the user had typed, and every company shared one page budget that
+    was never refilled.
+    """
+    user_id = f"radar-integration-{uuid4().hex}"
+    async with SessionFactory() as session:
+        workspace = await repository.create_workspace(session, user_id, "Radar")
+        product = await repository.create_product(
+            session,
+            workspace.id,
+            user_id,
+            company_name="Seller",
+            website="https://seller.com",
+            product="API monitoring",
+            target_market="Software companies in the US",
+        )
+        run = await repository.create_run(
+            session, workspace.id, user_id, product.id, {}, ProductMode.BYOA_CORE
+        )
+        icp = await repository.initialize_byoa_run(session, run.id, workspace.id, user_id)
+        run_row = await repository.run_row(session, run.id, workspace.id)
+        assert run_row is not None
+        run_row.documents_used = 10_000
+        await session.commit()
+        [imported], _ = await repository.import_accounts(
+            session,
+            workspace_id=workspace.id,
+            actor_id=user_id,
+            icp_id=icp.id,
+            records=[AccountImportRecord(company_name="Acme Cloud", domain="acme-cloud.com")],
+            import_source=AccountImportSource.API,
+        )
+        account_id = str(imported.id)
+
+    await research_account(account_id, CompanyWithNewsTransport())
+    # The weekly check reads the same pages again and must not double anything.
+    await research_account(account_id, CompanyWithNewsTransport())
+
+    async with SessionFactory() as session:
+        brief = await repository.brief(session, workspace.id, account_id)
+        assert brief is not None
+        assert {item.signal_type for item in brief.current_signals} == {"FUNDING", "SALES_HIRING"}
+        assert brief.account.qualification_status == "QUALIFIED"
+        assert brief.brief_state == "FOUNDER_READY"
+        assert brief.account.top_signal == "Acme Cloud raises $20M Series A"
+        assert "raises $20M" in brief.campaign.body
+        assert not brief.rejected_or_ambiguous_evidence
+
+        briefing = build_briefing([brief], now=datetime.now(UTC), days=7)
+        assert [item.account_name for item in briefing.contact_now] == ["Acme Cloud"]
+        assert len(briefing.events) == 2
+
+        row = await session.get(AccountRow, imported.id)
+        assert row is not None
+
+        async def is_due() -> bool:
+            due = await accounts_due_for_a_check(7, now=datetime.now(UTC))
+            return (account_id, workspace.id) in due
+
+        assert not await is_due()
+        row.last_researched_at = datetime(2020, 1, 1, tzinfo=UTC)
+        await session.commit()
+        assert await is_due()
+        row.attributes = {**row.attributes, "brief_state": "DO_NOT_TARGET"}
+        await session.commit()
+        assert not await is_due()
 
 
 @pytest.mark.asyncio

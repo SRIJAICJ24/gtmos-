@@ -28,6 +28,7 @@ _ID = r"[A-Za-z0-9_-]{1,64}"
 READ_REQUESTS: tuple[tuple[str, str], ...] = (
     ("GET", r"/bootstrap"),
     ("GET", rf"/accounts/{_ID}/opportunity-brief"),
+    ("GET", r"/briefing\?days=\d{1,3}"),
     # Contains only accounts a person has already approved in the app.
     ("GET", r"/exports/accounts\.csv"),
 )

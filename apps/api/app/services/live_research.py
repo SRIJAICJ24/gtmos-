@@ -4,10 +4,12 @@ import hashlib
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from time import monotonic
+from typing import cast
 from urllib.parse import urlsplit
 
+from pydantic import HttpUrl
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -55,6 +57,16 @@ from apps.api.app.services.company_identity import (
     resolve_company_identity,
 )
 from apps.api.app.services.byoa import search_provider_configured
+from apps.api.app.services.company_events import (
+    EVENT_WEIGHT,
+    CompanyEvent,
+    JobPosting,
+    classify_headline,
+    hiring_events,
+    is_current,
+)
+from apps.api.app.services.geography import mentions, spelled_out, target_places
+from apps.api.app.services.target_market import assess_target_fit
 from apps.api.app.services.firmographics import PublicEvidenceFirmographicProvider
 from apps.api.app.services.entity_resolution import (
     AttachmentDecision,
@@ -86,7 +98,11 @@ from apps.api.app.services.intelligence_quality import (
     evaluate_prequalification,
     source_quality_score,
 )
-from services.research_gateway.app.schemas import SearchResult, SourceDocumentInput
+from services.research_gateway.app.schemas import (
+    JobBoardProvider,
+    SearchResult,
+    SourceDocumentInput,
+)
 
 
 FINDING_CATEGORIES = ("market", "competitor", "pain_point", "buying_trigger")
@@ -289,26 +305,6 @@ def _is_boilerplate_passage(text: str) -> bool:
     return False
 
 
-GEOGRAPHY_VOCABULARY: dict[str, tuple[str, ...]] = {
-    "india": (
-        "india", "indian", "bengaluru", "bangalore", "hyderabad", "pune",
-        "mumbai", "delhi", "chennai", "noida", "gurugram",
-    ),
-    "united states": (
-        "united states", "u.s.", "usa", "san francisco", "new york", "boston",
-        "austin", "seattle", "chicago", "denver",
-    ),
-    "united kingdom": ("united kingdom", "britain", "british", "london", "manchester"),
-    "europe": (
-        "europe", "european", "berlin", "paris", "amsterdam", "dublin",
-        "madrid", "stockholm", "munich",
-    ),
-    "apac": ("apac", "asia-pacific", "singapore", "tokyo", "seoul"),
-    "australia": ("australia", "australian", "sydney", "melbourne"),
-    "canada": ("canada", "canadian", "toronto", "vancouver", "montreal"),
-}
-
-
 def _target_geography_terms(target_market: str) -> tuple[str, ...]:
     """Geography vocabulary implied by the founder's own target market.
 
@@ -316,12 +312,8 @@ def _target_geography_terms(target_market: str) -> tuple[str, ...]:
     could never score geography above zero no matter what the evidence said.
     """
 
-    lowered = target_market.lower()
-    terms: list[str] = []
-    for region, vocabulary in GEOGRAPHY_VOCABULARY.items():
-        if region in lowered or any(term in lowered for term in vocabulary):
-            terms.extend(vocabulary)
-    return tuple(dict.fromkeys(terms))
+    places = target_places(target_market)
+    return tuple(dict.fromkeys(term for terms in places.values() for term in terms))
 
 
 def _matched_geography(lowered_text: str, target_market: str) -> str | None:
@@ -333,17 +325,9 @@ def _matched_geography(lowered_text: str, target_market: str) -> str | None:
     a more precise one the evidence does not support.
     """
 
-    terms = _target_geography_terms(target_market)
-    if not terms:
-        return None
-    lowered_market = target_market.lower()
-    for region, vocabulary in GEOGRAPHY_VOCABULARY.items():
-        if region not in lowered_market and not any(
-            term in lowered_market for term in vocabulary
-        ):
-            continue
-        if any(term in lowered_text for term in vocabulary):
-            return region.title()
+    for place, terms in target_places(target_market).items():
+        if any(mentions(lowered_text, term) for term in terms):
+            return place.title()
     return None
 
 
@@ -500,7 +484,11 @@ async def _persist_source(
     run: ResearchRunRow,
     source: SourceDocumentInput,
     evidence_context: str | None = None,
+    *,
+    event: CompanyEvent | None = None,
+    verified_via: str | None = None,
 ) -> tuple[SourceDocumentRow, list[EvidenceFactRow]]:
+    """`verified_via` is the official page that links to an off-site source."""
     digest = _content_hash(source.text)
     existing = await session.scalar(
         select(SourceDocumentRow).where(
@@ -541,6 +529,8 @@ async def _persist_source(
     )
     if marketing_path and market_claim_language:
         source_role = SourceRole.VENDOR_MARKETING
+    if event is not None:
+        source_role = SourceRole.FIRST_PARTY
     entity_match = 0.95 if source_role == SourceRole.FIRST_PARTY else 0.70
     quality = source_quality_score(
         role=source_role,
@@ -571,6 +561,7 @@ async def _persist_source(
             "retrieved_by": "research-gateway",
             "backend": source.backend,
             "source_role": source_role.value,
+            **({"verified_via": verified_via} if verified_via else {}),
             "source_quality": {
                 "score": quality,
                 "directness": 0.95
@@ -584,6 +575,7 @@ async def _persist_source(
             **source.metadata,
             "content_type": source.content_type,
             "normalized_text_length": len(source.text),
+            **({"event_type": event.kind} if event else {}),
         },
     )
     session.add(row)
@@ -602,7 +594,9 @@ async def _persist_source(
             )
         )
     candidates = (
-        _evidence_passages(source.text, evidence_context)
+        [event.passage]
+        if event is not None
+        else _evidence_passages(source.text, evidence_context)
         if evidence_context
         else _usable_passages(source.text)[:2]
     )
@@ -624,7 +618,7 @@ async def _persist_source(
             subject=source.title[:500],
             predicate="states",
             object=passage,
-            claim=passage,
+            claim=event.statement if event is not None else passage,
             passage=passage,
             confidence=f"{confidence:.2f}",
             status=ClaimStatus.SUPPORTED.value,
@@ -1695,9 +1689,11 @@ async def _fetch_supplied_official_sources(
         "blog",
         "news",
     )[: settings.max_pages_per_account]
+    # Bounded per company by the slice above, not by the run's document budget.
+    # Every imported company shares one run that never ends, so that budget ran
+    # out after a couple of dozen of them and each later company was reported as
+    # "website not verified" without its site being opened.
     for path in paths:
-        if run.documents_used >= settings.max_research_documents:
-            break
         url = f"https://{domain}/" + (path if path else "")
         task = ResearchTaskRow(
             workspace_id=run.workspace_id,
@@ -1801,6 +1797,174 @@ async def _fetch_supplied_official_sources(
         attempted=len(attempts), retrieved=retrieved, attempts=attempts
     )
     return sources, facts, summary
+
+
+_GUESSED_FEEDS = ("blog/rss.xml", "rss.xml", "feed", "blog/feed")
+_MAX_NEWS_EVENTS = 5
+
+
+def _metadata_list(source: SourceDocumentRow, key: str) -> list[object]:
+    value = source.source_metadata.get(key)
+    return value if isinstance(value, list) else []
+
+
+def _linked_job_board(
+    sources: list[SourceDocumentRow],
+) -> tuple[JobBoardProvider, str, str] | None:
+    """The one hiring board this company's own pages point at.
+
+    A board is believed because the company links to it, never because its name
+    looks right. If its pages point at several, which one is its own is a guess.
+    """
+    found: dict[tuple[str, str], tuple[JobBoardProvider, str, str]] = {}
+    for source in sources:
+        path = urlsplit(source.url).path.strip("/").lower()
+        if path and not any(word in path for word in ("career", "job", "about")):
+            continue  # a customer story may link to the customer's board
+        for item in _metadata_list(source, "job_boards"):
+            if not isinstance(item, dict):
+                continue
+            provider, board = item.get("provider"), str(item.get("board") or "")
+            if provider in {"greenhouse", "lever", "ashby"} and board:
+                found.setdefault(
+                    (str(provider), board.lower()),
+                    (cast(JobBoardProvider, provider), board, source.canonical_url),
+                )
+    if len(found) != 1:
+        return None
+    [only] = found.values()
+    return only
+
+
+async def _collect_company_events(
+    session: AsyncSession,
+    run: ResearchRunRow,
+    provider: LiveResearchProvider,
+    *,
+    company_name: str,
+    domain: str,
+    sources: list[SourceDocumentRow],
+) -> tuple[
+    list[SourceDocumentRow], list[EvidenceFactRow], list[RetrievalAttempt], str
+]:
+    """Dated news and hiring from sources the company itself publishes.
+
+    Also returns where it is hiring, which is evidence of where it operates that
+    marketing pages often leave out.
+    """
+    now = _now()
+    found_sources: list[SourceDocumentRow] = []
+    facts: list[EvidenceFactRow] = []
+    attempts: list[RetrievalAttempt] = []
+    workspace_id, run_id = str(run.workspace_id), str(run.id)
+
+    async def keep(
+        document: SourceDocumentInput, event: CompanyEvent, via: str | None = None
+    ) -> None:
+        row, new_facts = await _persist_source(
+            session, run, document, event=event, verified_via=via
+        )
+        found_sources.append(row)
+        facts.extend(new_facts)
+
+    linked = [
+        str(url)
+        for source in sources
+        for url in _metadata_list(source, "feeds")
+        if _normalized_company_domain(str(url)) == domain
+        and "comment" not in str(url).lower()
+    ]
+    feeds = list(dict.fromkeys(linked))[:3] or [
+        f"https://{domain}/{path}" for path in _GUESSED_FEEDS
+    ]
+    for feed_url in feeds:
+        try:
+            entries = await provider.feed(
+                workspace_id=workspace_id, research_run_id=run_id, url=feed_url
+            )
+        except GatewayProviderError:
+            continue  # most guesses do not exist, which says nothing
+        attempts.append(
+            RetrievalAttempt(url=feed_url, outcome=RetrievalOutcome.RETRIEVED)
+        )
+        news: list[tuple[datetime, SourceDocumentInput, CompanyEvent]] = []
+        for entry in entries:
+            headline = entry.title.split(" | ")[0].strip()
+            if (
+                entry.published_at is None
+                or not is_current(entry.published_at, now)
+                or _normalized_company_domain(str(entry.canonical_url)) != domain
+            ):
+                continue
+            kind = classify_headline(headline, company=company_name, domain=domain)
+            if kind is None:
+                continue
+            event = CompanyEvent(
+                kind, headline, headline, entry.published_at, str(entry.url)
+            )
+            document = entry.model_copy(
+                update={"text": f"{headline}. {entry.text[:1000]}"}
+            )
+            news.append((entry.published_at, document, event))
+        news.sort(key=lambda item: item[0], reverse=True)
+        for _, document, event in news[:_MAX_NEWS_EVENTS]:
+            await keep(document, event)
+        break
+
+    hiring_places = ""
+    board = _linked_job_board(sources)
+    if board is not None:
+        provider_name, board_name, linked_from = board
+        try:
+            listing = await provider.jobs(
+                workspace_id=workspace_id,
+                research_run_id=run_id,
+                provider=provider_name,
+                board=board_name,
+            )
+        except GatewayProviderError as exc:
+            attempts.append(
+                RetrievalAttempt(
+                    url=linked_from,
+                    outcome=_retrieval_outcome_for(exc.category),
+                    detail="Its job board could not be read",
+                )
+            )
+        else:
+            board_url = str(listing.board_url)
+            attempts.append(
+                RetrievalAttempt(url=board_url, outcome=RetrievalOutcome.RETRIEVED)
+            )
+            hiring_places = spelled_out(
+                "; ".join(
+                    dict.fromkeys(job.location for job in listing.jobs if job.location)
+                )
+            )
+            for event in hiring_events(
+                (
+                    JobPosting(job.title, job.location, str(job.url), job.published_at)
+                    for job in listing.jobs
+                ),
+                company=company_name,
+                board_url=board_url,
+                now=now,
+            ):
+                await keep(
+                    SourceDocumentInput(
+                        platform="jobs",
+                        source_type="job_board",
+                        backend=provider_name,
+                        url=HttpUrl(board_url),
+                        canonical_url=HttpUrl(board_url),
+                        title=f"{company_name} job board",
+                        published_at=event.happened_at,
+                        content_type="application/json",
+                        text=event.passage,
+                    ),
+                    event,
+                    linked_from,
+                )
+    return found_sources, facts, attempts, hiring_places
 
 
 async def discover_accounts(
@@ -2516,6 +2680,16 @@ def _identity_record_for_account(account: AccountRow) -> CompanyIdentityRecord:
     )
 
 
+def _attribution_url(source: SourceDocumentRow) -> str:
+    """The address that establishes whose claim this is.
+
+    A company's job board lives on the hiring system's domain, so the domain
+    alone would say it belongs to someone else. What ties it to the company is
+    the official page that links to it.
+    """
+    return str(source.provenance.get("verified_via") or source.canonical_url)
+
+
 def _assess_account_evidence(
     account: AccountRow,
     facts: list[EvidenceFactRow],
@@ -2530,11 +2704,11 @@ def _assess_account_evidence(
     conflicting_entities = tuple(
         _account_name(
             item.title,
-            _normalized_company_domain(item.canonical_url) or "",
+            _normalized_company_domain(_attribution_url(item)) or "",
         )
         for item in source_by_id.values()
         if str(item.provenance.get("source_role") or "") == SourceRole.FIRST_PARTY
-        and _normalized_company_domain(item.canonical_url)
+        and _normalized_company_domain(_attribution_url(item))
         not in identity.verified_official_domains
     )
     attached: list[EvidenceFactRow] = []
@@ -2545,7 +2719,7 @@ def _assess_account_evidence(
         source = source_by_id.get(fact.source_id)
         if source is None:
             continue
-        current_page_role = classify_result_page(source.canonical_url)
+        current_page_role = classify_result_page(_attribution_url(source))
         current_source_role = {
             ResultPageRole.OFFICIAL_ROOT: SourceRole.FIRST_PARTY,
             ResultPageRole.OFFICIAL_SUBDOMAIN: SourceRole.FIRST_PARTY,
@@ -2570,12 +2744,18 @@ def _assess_account_evidence(
         )
         assessment = assess_evidence_attachment(
             identity,
-            source_url=source.canonical_url,
+            source_url=_attribution_url(source),
             source_role=source_role,
             source_title=source.title,
             passage=fact.passage,
             subject_entity=fact.subject,
-            claim_scope=None,
+            # A list of open roles naming a "Partnerships Manager" is not a claim
+            # about a partner. Event scope is known, so it is not inferred.
+            claim_scope=(
+                ClaimScope.COMPANY_LEVEL
+                if source.source_metadata.get("event_type")
+                else None
+            ),
             conflicting_entities=conflicting_entities,
         )
         assessments[fact.id] = assessment
@@ -2685,6 +2865,17 @@ def _signals_from_facts(
             in {ClaimScope.MARKET_LEVEL, ClaimScope.PARTNER_LEVEL}
         ):
             continue
+        event_source = source_by_id.get(fact.source_id) if source_by_id else None
+        event_type = (
+            event_source.source_metadata.get("event_type") if event_source else None
+        )
+        if event_type:
+            # Already classified from a dated headline or listing; the keyword
+            # rules below are for prose and would only add noise.
+            happened = signal_event_date(event_source)
+            if happened is not None and is_current(happened, _now()):
+                matches.append((str(event_type), fact, happened))
+            continue
         lowered = fact.claim.lower()
         for signal_type, term_groups in SIGNAL_RULES.items():
             if not all(any(term in lowered for term in group) for group in term_groups):
@@ -2696,7 +2887,7 @@ def _signals_from_facts(
                 )
                 if source_role == SourceRole.VENDOR_MARKETING.value:
                     continue
-                source_domain = _normalized_company_domain(source.canonical_url)
+                source_domain = _normalized_company_domain(_attribution_url(source))
                 first_party = bool(domain and source_domain == domain)
                 if (
                     company_name
@@ -2783,7 +2974,20 @@ async def _score_and_brief(
         domain=account.domain,
         attachment_by_fact_id=attachment_by_fact_id,
     )
+    signal_matches.sort(
+        key=lambda item: (
+            item[2] is not None,
+            EVENT_WEIGHT.get(item[0], 0.6)
+            * (signal_decay(item[2]) if item[2] is not None else 0),
+        ),
+        reverse=True,
+    )
     signal_match = signal_matches[0] if signal_matches else None
+    # "Why now" needs a when. An undated page can hint at activity, but it cannot
+    # be the reason to contact someone this week.
+    has_current_event = any(
+        item[2] is not None and is_current(item[2], _now()) for item in signal_matches
+    )
     signal_evidence = [str(item[1].id) for item in signal_matches]
     fit_evidence = [str(facts[0].id)]
     top_signal_event_date = signal_match[2] if signal_match else None
@@ -2809,6 +3013,11 @@ async def _score_and_brief(
         geography_match = 100.0
     else:
         geography_match = None
+    target_fit = account.attributes.get("target_fit")
+    if isinstance(target_fit, dict):
+        # Judged against the user's own target market during research.
+        industry_match = 100.0 if target_fit.get("industry") else None
+        geography_match = 100.0 if target_fit.get("geography") else None
     size_status = account.attributes.get("company_size_status")
     size_in_range = account.attributes.get("company_size_in_range")
     size_match: float | None = (
@@ -2907,7 +3116,9 @@ async def _score_and_brief(
             "CUSTOMER_GROWTH_INDICATOR",
             "TECHNOLOGY_CHANGE",
         }
-        relevance = 0.95 if signal_type in high_relevance_types else 0.65
+        relevance = EVENT_WEIGHT.get(
+            signal_type, 0.95 if signal_type in high_relevance_types else 0.65
+        )
         signal_source = source_by_id.get(fact.source_id)
         source_role = (
             str(signal_source.provenance.get("source_role") or SourceRole.OTHER.value)
@@ -2998,14 +3209,14 @@ async def _score_and_brief(
         ),
         qualification_status=qualification,
         has_supported_icp_fact=bool(facts),
-        has_actionable_signal=bool(signal_matches),
+        has_actionable_signal=has_current_event,
         supported_important_claims=not rejected_evidence,
         direct_competitor_conflict=direct_competitor_conflict,
     )
     band, recommended_action = priority_band(
         scores,
         qualification_status=qualification,
-        has_verified_signal=signal_match is not None,
+        has_verified_signal=has_current_event,
     )
     if brief_state == BriefState.IDENTITY_REVIEW_REQUIRED:
         recommended_action = "Resolve entity ownership before using this account."
@@ -3157,9 +3368,9 @@ async def _score_and_brief(
     campaign_body = (
         (
             f"Hi {account.name} team,\n\n"
-            f"We reviewed a public source linked in this brief. "
-            f"We help teams explore {product.product}. "
-            "Would a short, human-reviewed discovery conversation be useful?\n\n"
+            f"I noticed this: {why_now[0].statement.rstrip('.')}.\n\n"
+            f"We work on {product.product}. "
+            "Would a short conversation be useful?\n\n"
             "This draft has not been sent."
         )
         if brief_state == BriefState.FOUNDER_READY
@@ -3504,16 +3715,38 @@ async def research_account(
             if _normalized_company_domain(item.canonical_url) == account.domain
         ]
         combined_text = " ".join(item.cleaned_text for item in official_sources)
-        employee_band, size_status, size_in_range = _company_size_from_text(
-            combined_text
+        event_sources, event_facts, event_attempts, hiring_places = (
+            await _collect_company_events(
+                session,
+                run,
+                provider,
+                company_name=account.name,
+                domain=account.domain,
+                sources=direct_sources,
+            )
         )
-        qualification, reasons = _qualify_account(
-            combined_text,
+        sources.extend(event_sources)
+        facts.extend(event_facts)
+        retrieval.attempts.extend(event_attempts)
+        retrieval.attempted += len(event_attempts)
+        retrieval.retrieved += sum(
+            item.outcome is RetrievalOutcome.RETRIEVED for item in event_attempts
+        )
+        employee_band, size_status, _ = _company_size_from_text(combined_text)
+        published_size = [int(item) for item in re.findall(r"\d+", employee_band or "")]
+        fit = assess_target_fit(
+            target_market=product.target_market,
+            page_text=combined_text,
+            location_text=hiring_places,
+            geography_terms=_target_geography_terms(product.target_market),
+            employee_range=(
+                (published_size[0], published_size[-1]) if published_size else None
+            ),
             domain_validated=(
                 _normalized_company_domain(source.canonical_url) == account.domain
             ),
-            size_in_range=size_in_range,
         )
+        qualification, reasons = fit.status, fit.reasons
         lowered_text = combined_text.lower()
         account.industry = (
             "B2B SaaS"
@@ -3538,7 +3771,9 @@ async def research_account(
             "qualification_status": qualification,
             "qualification_reasons": reasons,
             "company_size_status": size_status,
-            "company_size_in_range": size_in_range is True,
+            "company_size_in_range": fit.size,
+            "target_fit": {"industry": fit.industry, "geography": fit.geography},
+            "retrieval": retrieval.model_dump(mode="json"),
             "domain_validation": "VALIDATED",
             "registrable_domain": account.domain,
             "domain_confidence": 0.99,
@@ -3550,6 +3785,35 @@ async def research_account(
         await _score_and_brief(session, run, product, icp, account, source, facts)
         account.last_researched_at = _now()
         await session.commit()
+
+
+MAX_CHECKS_PER_PASS = 50
+
+
+async def accounts_due_for_a_check(
+    every_days: int, *, now: datetime
+) -> list[tuple[str, str]]:
+    """Researched companies not read for `every_days`, longest-waiting first.
+
+    Companies nobody has researched yet, or that were ruled out, are not watched.
+    """
+    async with SessionFactory() as session:
+        rows = (
+            await session.execute(
+                select(AccountRow.id, AccountRow.workspace_id)
+                .where(
+                    AccountRow.last_researched_at < now - timedelta(days=every_days),
+                    AccountRow.icp_profile_id.is_not(None),
+                    AccountRow.attributes["domain_validation"].astext.in_(
+                        ("VALIDATED", "UNVERIFIED")
+                    ),
+                    AccountRow.attributes["brief_state"].astext != "DO_NOT_TARGET",
+                )
+                .order_by(AccountRow.last_researched_at)
+                .limit(MAX_CHECKS_PER_PASS)
+            )
+        ).all()
+    return [(str(account_id), str(workspace_id)) for account_id, workspace_id in rows]
 
 
 async def regenerate_brief(account_id: str) -> None:

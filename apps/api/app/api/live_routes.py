@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import HttpUrl
 from redis.exceptions import RedisError
 from sqlalchemy import desc, select
@@ -38,6 +38,8 @@ from apps.api.app.domain.models import (
     AccountReviewUpdate,
     AccountOpportunityBrief,
     AuditEvent,
+    RadarBriefing,
+    utc_now,
     CampaignDraft,
     CampaignUpdate,
     ClaimStatus,
@@ -76,6 +78,7 @@ from apps.api.app.services.private_alpha import (
     experimental_discovery_allowed,
     retention_policy,
 )
+from apps.api.app.services.briefing import build_briefing
 from apps.api.app.services.byoa import (
     product_mode_availability,
     validate_account_import,
@@ -925,6 +928,21 @@ async def export_accounts(principal: Current, session: Database) -> Response:
         content=output.getvalue(),
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=approved-accounts.csv"},
+    )
+
+
+@router.get("/briefing", response_model=RadarBriefing)
+async def briefing(
+    principal: Current,
+    session: Database,
+    days: Annotated[int, Query(ge=1, le=120)] = 30,
+) -> RadarBriefing:
+    briefs = [
+        await repository.brief(session, principal.workspace_id, account.id)
+        for account in await repository.list_accounts(session, principal.workspace_id)
+    ]
+    return build_briefing(
+        [item for item in briefs if item is not None], now=utc_now(), days=days
     )
 
 

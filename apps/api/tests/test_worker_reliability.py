@@ -25,6 +25,7 @@ from apps.api.app.jobs.queue import (
 from services.worker.app.main import (
     _retry_or_dead_letter,
     process_one,
+    queue_due_checks,
     reclaim_orphaned_jobs,
 )
 
@@ -160,3 +161,35 @@ async def test_a_successful_job_releases_its_claim(redis: Redis, monkeypatch) ->
     assert await awaited(redis.llen(PROCESSING)) == 0
     assert await awaited(redis.llen(PENDING_QUEUE)) == 0
     assert await awaited(redis.llen(DEAD_LETTER_QUEUE)) == 0
+
+
+@pytest.mark.asyncio
+async def test_the_weekly_watch_queues_each_company_once(
+    redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from services.worker.app import main as worker
+
+    due = [("aaaaaaaa-0000-0000-0000-000000000001", "22222222-2222-2222-2222-222222222222")]
+
+    async def fake_due(every_days: int, *, now: object) -> list[tuple[str, str]]:
+        del now
+        assert every_days == 7
+        return due
+
+    await awaited(redis.delete(f"gtm:watch:{due[0][0]}"))
+    monkeypatch.setattr(worker, "accounts_due_for_a_check", fake_due)
+    monkeypatch.setattr(worker, "settings", replace(worker.settings, watch_every_days=7))
+    try:
+        assert await queue_due_checks(redis) == 1
+        # A company whose check keeps failing stays due, but is not queued hourly.
+        assert await queue_due_checks(redis) == 0
+        job = decode_job(await awaited(redis.lpop(PENDING_QUEUE)))
+        assert (job.kind, job.target_id) == ("research_account", due[0][0])
+
+        monkeypatch.setattr(worker, "settings", replace(worker.settings, watch_every_days=0))
+        await awaited(redis.delete(f"gtm:watch:{due[0][0]}"))
+        assert await queue_due_checks(redis) == 0, "0 turns the watch off"
+    finally:
+        await awaited(redis.delete(f"gtm:watch:{due[0][0]}"))

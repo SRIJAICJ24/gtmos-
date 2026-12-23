@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
@@ -22,14 +23,16 @@ from services.research_gateway.app.security.url_policy import (
 
 
 def _entry_date(entry: object) -> datetime | None:
-    value = getattr(entry, "published", None) or getattr(entry, "updated", None)
-    if not value:
-        return None
-    try:
-        parsed = parsedate_to_datetime(str(value))
-        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
-    except (TypeError, ValueError, OverflowError):
-        return None
+    value = str(getattr(entry, "published", None) or getattr(entry, "updated", None) or "")
+    # RSS writes "Tue, 22 Dec 2026 10:00:00 GMT"; Atom writes "2026-12-22T10:00:00Z".
+    # Only the first was understood, so every Atom entry arrived without a date.
+    for parse in (parsedate_to_datetime, datetime.fromisoformat):
+        try:
+            parsed = parse(value.replace("Z", "+00:00") if parse is not parsedate_to_datetime else value)
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return None
 
 
 class RSSAdapter:
@@ -64,14 +67,14 @@ class RSSAdapter:
         for entry in feed.entries[: request.limit]:
             url = str(entry.get("link", "")).strip()
             title = normalize_whitespace(str(entry.get("title", "")))
-            text = normalize_whitespace(
-                str(
-                    entry.get("summary")
-                    or entry.get("description")
-                    or entry.get("content", [{}])[0].get("value", "")
-                )
+            markup = str(
+                entry.get("summary")
+                or entry.get("description")
+                or entry.get("content", [{}])[0].get("value", "")
             )
-            if not url or not title or not text:
+            # Many feeds carry headlines only. A headline and a date are enough.
+            text = normalize_whitespace(re.sub(r"<[^>]*>", " ", markup)) or title
+            if not url or not title:
                 continue
             try:
                 validate_public_url(url)

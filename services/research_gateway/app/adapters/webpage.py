@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from urllib.parse import urljoin
@@ -31,6 +32,28 @@ ALLOWED_CONTENT_TYPES = {
 }
 
 
+_FEED_TYPES = {"application/rss+xml", "application/atom+xml"}
+_JOB_BOARDS = (
+    ("greenhouse", re.compile(
+        r"(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io/"
+        r"(?:embed/job_board(?:/js)?\?for=)?([A-Za-z0-9][A-Za-z0-9_-]*)"
+    )),
+    ("lever", re.compile(r"jobs(?:\.eu)?\.lever\.co/([A-Za-z0-9][A-Za-z0-9_-]*)")),
+    ("ashby", re.compile(r"jobs\.ashbyhq\.com/([A-Za-z0-9][A-Za-z0-9._-]*)")),
+)
+
+
+def _job_boards(html: str) -> list[dict[str, str]]:
+    """Hiring boards this page points at. Read from the page, never guessed."""
+    found = {
+        (provider, board)
+        for provider, pattern in _JOB_BOARDS
+        for board in pattern.findall(html)
+        if board not in {"embed", "v1"}
+    }
+    return [{"provider": provider, "board": board} for provider, board in sorted(found)][:5]
+
+
 class _HTMLTextExtractor(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -39,6 +62,7 @@ class _HTMLTextExtractor(HTMLParser):
         self.text: list[str] = []
         self.title: list[str] = []
         self.metadata: dict[str, str] = {}
+        self.feeds: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         lower = tag.lower()
@@ -46,6 +70,10 @@ class _HTMLTextExtractor(HTMLParser):
             self._ignored_depth += 1
         if lower == "title":
             self._title_depth += 1
+        if lower == "link":
+            link = {key.lower(): value or "" for key, value in attrs}
+            if link.get("type", "").lower() in _FEED_TYPES and link.get("href"):
+                self.feeds.append(link["href"])
         if lower == "meta":
             values = {key.lower(): value or "" for key, value in attrs}
             key = values.get("property") or values.get("name")
@@ -114,9 +142,12 @@ class WebPageAdapter:
             detail="HTTP(S) fetch with DNS, redirect, type, size, and timeout policy",
         )
 
-    async def fetch(self, request: FetchRequest) -> SourceDocumentInput:
+    async def fetch(
+        self, request: FetchRequest, *, byte_limit: int | None = None
+    ) -> SourceDocumentInput:
+        """`byte_limit` is for adapters in this package; callers cannot set it."""
         url = str(request.url)
-        max_bytes = min(request.max_bytes, settings.default_max_bytes)
+        max_bytes = min(request.max_bytes, byte_limit or settings.default_max_bytes)
         headers = {
             "User-Agent": settings.user_agent,
             "Accept": "text/html,text/plain,application/xhtml+xml,application/xml,"
@@ -251,6 +282,8 @@ class WebPageAdapter:
             published_at = _parse_datetime(parser.metadata.get("article:published_time"))
             language = parser.metadata.get("content-language")
             metadata.update(parser.metadata)
+            metadata["feeds"] = [urljoin(final_url, href) for href in parser.feeds[:5]]
+            metadata["job_boards"] = _job_boards(decoded)
         else:
             text = normalize_whitespace(decoded)
         if not text:

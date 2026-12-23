@@ -7,11 +7,12 @@ import { isOidcConfigured, rememberReturnPath } from "@/lib/auth";
 import type { Account, AccountImportResult, AccountImportValidation, AccountReviewStatus, Bootstrap, Brief, BriefState, Evidence, EvidenceClaim, FeedbackRating, ImportRowVerdict, ResearchRun, RetrievalOutcome } from "@/lib/types";
 import { EMPTY_FILTERS, SCORE_THRESHOLDS, facetValues, filterAccounts, isFiltered, tagValues, type AccountFilters, type SortKey } from "@/lib/account-filters";
 import { EvidenceDrawer } from "./evidence-drawer";
+import { RadarView } from "./radar";
 import { ScoreBadge, ScoreDetails } from "./score";
 import { AuthCallback, SignIn, signOut } from "./sign-in";
 
 const nav = [
-  ["dashboard", "Command center", "⌘"], ["import", "Import accounts", "⇧"],
+  ["dashboard", "Command center", "⌘"], ["radar", "GTM Radar", "◉"], ["import", "Import accounts", "⇧"],
   ["accounts", "Review priorities", "▤"], ["product", "Product profile", "◈"],
   ["research", "Research", "⌕"], ["icps", "ICP studio", "◎"],
   ["discovery", "Experimental discovery", "✧"], ["campaigns", "Campaigns", "✦"],
@@ -169,6 +170,7 @@ export function CommandCenter({ segments }: { segments: string[] }) {
     <main className="workspace"><header className="topbar"><div><span className="eyebrow">{view === "accounts" && accountId ? "Account opportunity brief" : "Evidence-backed GTM workspace"}</span><h1>{title}</h1></div><div className="top-actions"><span className="demo-badge">{data.demo_data ? "DEMO DATA" : "LIVE PUBLIC DATA"}</span><span className="avatar">KW</span></div></header>
       <div className="content">
         {view === "dashboard" && <Dashboard data={data} averagePriority={averagePriority} />}
+        {view === "radar" && <RadarView live={data.mode === "live"} accountIds={data.accounts.filter(item => item.domain_validation !== "CANONICALIZED_UNVERIFIED").map(item => item.id)} />}
         {view === "import" && <ImportAccountsView busy={actionBusy === "import"} result={importResult} validation={importValidation} onValidate={validateImport} onConfirm={() => void confirmImport()} onCancel={() => { setImportValidation(null); setPendingImport(null); }} />}
         {view === "product" && <ProductView data={data} busy={actionBusy === "research"} onResearch={startResearch} />}
         {view === "research" && <ResearchView data={data} />}

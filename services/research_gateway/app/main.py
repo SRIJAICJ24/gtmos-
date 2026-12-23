@@ -4,8 +4,10 @@ import hmac
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from pydantic import HttpUrl
 
 from services.research_gateway.app.adapters.github import GitHubAdapter
+from services.research_gateway.app.adapters.jobs import JobBoardAdapter, public_board_url
 from services.research_gateway.app.adapters.rss import RSSAdapter
 from services.research_gateway.app.adapters.search import SearchAdapter
 from services.research_gateway.app.adapters.webpage import WebPageAdapter
@@ -19,6 +21,8 @@ from services.research_gateway.app.schemas import (
     FetchRequest,
     GatewayError,
     GitHubRequest,
+    JobsRequest,
+    JobsResponse,
     RSSRequest,
     ResultStatus,
     SearchRequest,
@@ -40,6 +44,7 @@ webpage_adapter = WebPageAdapter()
 github_adapter = GitHubAdapter()
 rss_adapter = RSSAdapter(webpage_adapter)
 youtube_adapter = YouTubeAdapter()
+job_board_adapter = JobBoardAdapter(webpage_adapter)
 
 
 def require_internal_token(
@@ -159,6 +164,18 @@ async def rss(request: RSSRequest, _: Internal) -> SourceResponse:
         )
     except GatewayAdapterError as exc:
         return SourceResponse(status="failed", errors=[_error(exc)])
+
+
+@app.post("/internal/v1/jobs", response_model=JobsResponse)
+async def jobs(request: JobsRequest, _: Internal) -> JobsResponse:
+    try:
+        return JobsResponse(
+            status="completed",
+            board_url=HttpUrl(public_board_url(request.provider, request.board)),
+            jobs=await job_board_adapter.fetch(request),
+        )
+    except GatewayAdapterError as exc:
+        return JobsResponse(status="failed", errors=[_error(exc)])
 
 
 @app.post("/internal/v1/youtube", response_model=SourceResponse)

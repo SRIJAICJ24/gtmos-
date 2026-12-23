@@ -9,6 +9,10 @@ from apps.api.app.config import settings
 from services.research_gateway.app.schemas import (
     CapabilityHealth,
     FetchRequest,
+    JobBoardProvider,
+    JobsRequest,
+    JobsResponse,
+    RSSRequest,
     SearchRequest,
     SearchResponse,
     SourceDocumentInput,
@@ -73,7 +77,7 @@ class LiveResearchProvider:
         return value
 
     @staticmethod
-    def _raise_errors(payload: SearchResponse | SourceResponse) -> None:
+    def _raise_errors(payload: SearchResponse | SourceResponse | JobsResponse) -> None:
         if payload.status != "failed":
             return
         error = payload.errors[0] if payload.errors else None
@@ -142,3 +146,38 @@ class LiveResearchProvider:
                 "SOURCE_UNAVAILABLE", "Gateway returned no source document"
             )
         return result.source
+
+    async def feed(
+        self, *, workspace_id: str, research_run_id: str, url: str, limit: int = 30
+    ) -> list[SourceDocumentInput]:
+        request = RSSRequest(
+            workspace_id=workspace_id,
+            research_run_id=research_run_id,
+            url=HttpUrl(url),
+            limit=limit,
+        )
+        result = SourceResponse.model_validate(
+            await self._post("/internal/v1/rss", request.model_dump(mode="json"))
+        )
+        self._raise_errors(result)
+        return result.sources
+
+    async def jobs(
+        self,
+        *,
+        workspace_id: str,
+        research_run_id: str,
+        provider: JobBoardProvider,
+        board: str,
+    ) -> JobsResponse:
+        request = JobsRequest(
+            workspace_id=workspace_id,
+            research_run_id=research_run_id,
+            provider=provider,
+            board=board,
+        )
+        result = JobsResponse.model_validate(
+            await self._post("/internal/v1/jobs", request.model_dump(mode="json"))
+        )
+        self._raise_errors(result)
+        return result

@@ -20,7 +20,9 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 API = "http://127.0.0.1:8000/api/v1"
 COMPANIES = [
-    {"name": "Django Software Foundation", "domain": "djangoproject.com"},
+    {"name": "Grafana Labs", "domain": "grafana.com"},
+    {"name": "Supabase", "domain": "supabase.com"},
+    {"name": "Render", "domain": "render.com"},
     {"name": "Basecamp", "domain": "basecamp.com"},
 ]
 TIMEOUT_SECONDS = 180
@@ -116,6 +118,13 @@ def main() -> int:
     top = assistant.call("top_accounts")
     print(f"contact now: {[a['name'] for a in top['contact_these']]}; "
           f"not ready: {[a['name'] for a in top['not_ready']]}")
+    radar = assistant.call("gtm_radar", days=90)
+    print(f"radar: {len(radar['events'])} events at {radar['watched']} companies")
+    for event in radar["events"]:
+        print(f"  {event['happened_at'][:10]} {event['account_name']}: {event['statement'][:90]} <{event['source_url']}>")
+    # These companies publish feeds and job boards; finding nothing at any of
+    # them would mean the readers broke, not that nothing happened.
+    assert radar["events"], "no dated event at any company"
     assistant.call("flag_account", account_id=added[0]["id"], flag="needs_review", reason="Agent check.")
     assert assistant.call("export_approved_accounts")["approved_accounts"] == 0
 

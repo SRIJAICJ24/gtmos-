@@ -1,5 +1,5 @@
 import { clearSession, refreshAccessToken, tokenIsStale } from "./auth";
-import type { Account, AccountImportRecord, AccountImportResult, AccountImportSource, AccountImportValidation, AccountReviewStatus, Bootstrap, Brief, BriefState, Campaign, Feedback, FeedbackRating, ICP, Product, ProductMode, ResearchRun, Workspace } from "./types";
+import type { Account, AccountImportRecord, AccountImportResult, AccountImportSource, AccountImportValidation, AccountReviewStatus, Bootstrap, Brief, BriefState, Campaign, Feedback, FeedbackRating, ICP, Product, ProductMode, RadarBriefing, ResearchRun, Workspace } from "./types";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/v1";
 
@@ -116,6 +116,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   bootstrap: () => request<Bootstrap>("/bootstrap"),
+  briefing: (days: number) => request<RadarBriefing>(`/briefing?days=${days}`),
   createWorkspace: (name: string) =>
     request<Workspace>("/workspaces", { method: "POST", body: JSON.stringify({ name }) }),
   createProduct: (payload: { company_name: string; website: string; product: string; target_market: string }) =>

@@ -98,6 +98,8 @@ class Settings:
     retention_auto_delete: bool = (
         os.getenv("RETENTION_AUTO_DELETE", "false").lower() == "true"
     )
+    # GTM Radar re-reads each researched company this often. 0 turns it off.
+    watch_every_days: int = int(os.getenv("WATCH_EVERY_DAYS", "7"))
     max_pages_per_account: int = int(os.getenv("MAX_PAGES_PER_ACCOUNT", "8"))
     cors_origins: tuple[str, ...] = tuple(
         item.strip()

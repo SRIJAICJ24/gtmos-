@@ -115,6 +115,28 @@ class RSSRequest(ResearchContext):
     limit: int = Field(default=10, ge=1, le=30)
 
 
+JobBoardProvider = Literal["greenhouse", "lever", "ashby"]
+
+
+class JobsRequest(ResearchContext):
+    provider: JobBoardProvider
+    board: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+
+
+class JobListing(BaseModel):
+    title: str
+    location: str = ""
+    url: HttpUrl
+    published_at: datetime | None = None
+
+
+class JobsResponse(BaseModel):
+    status: ResultStatus
+    board_url: HttpUrl | None = None
+    jobs: list[JobListing] = Field(default_factory=list)
+    errors: list[GatewayError] = Field(default_factory=list)
+
+
 class YouTubeRequest(ResearchContext):
     url: HttpUrl
     include_transcript: bool = True

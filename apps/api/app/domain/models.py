@@ -441,6 +441,40 @@ class AccountOpportunityBrief(BaseModel):
     generated_at: datetime = Field(default_factory=utc_now)
 
 
+class RadarEvent(BaseModel):
+    """One dated thing that happened at one company, and where it was published."""
+
+    account_id: str
+    account_name: str
+    kind: str
+    statement: str
+    happened_at: datetime
+    source_url: HttpUrl
+    passage: str
+
+
+class RadarPick(BaseModel):
+    account_id: str
+    account_name: str
+    domain: str
+    priority: int
+    because: RadarEvent
+
+
+class RadarBriefing(BaseModel):
+    generated_at: datetime
+    since: datetime
+    days: int
+    watched: int
+    quiet: int
+    contact_now: list[RadarPick]
+    events: list[RadarEvent]
+    more_events: int = 0
+    needs_identity_review: list[str] = Field(default_factory=list)
+    not_researched: list[str] = Field(default_factory=list)
+    markdown: str
+
+
 class AuditEvent(BaseModel):
     id: str
     workspace_id: str

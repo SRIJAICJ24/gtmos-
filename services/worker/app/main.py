@@ -3,6 +3,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from time import monotonic
+
+from datetime import UTC, datetime
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
@@ -17,7 +20,11 @@ from apps.api.app.jobs.queue import (
     decode_job,
     processing_queue,
 )
-from apps.api.app.services.live_research import execute_job, record_job_failure
+from apps.api.app.services.live_research import (
+    accounts_due_for_a_check,
+    execute_job,
+    record_job_failure,
+)
 
 
 logger = logging.getLogger("gopilot.worker")
@@ -102,6 +109,39 @@ async def process_one(redis: Redis, processing: str, raw: str) -> None:
         await awaited(redis.lrem(processing, 1, raw))
 
 
+WATCH_CHECK_SECONDS = 3600
+
+
+async def queue_due_checks(redis: Redis) -> int:
+    """Re-read companies whose last check is older than the watch interval.
+
+    Reads public pages of companies the user already chose to research, and
+    nothing else: a check can update a brief but never contacts anyone.
+    """
+    if settings.watch_every_days <= 0:
+        return 0
+    queued = 0
+    for account_id, workspace_id in await accounts_due_for_a_check(
+        settings.watch_every_days, now=datetime.now(UTC)
+    ):
+        # One claim per company per day, so a second worker, or a company whose
+        # check keeps failing, does not add the same job again.
+        claimed = await redis.set(f"gtm:watch:{account_id}", "1", nx=True, ex=86_400)
+        if not claimed:
+            continue
+        job = ResearchJob(
+            kind="research_account",
+            workspace_id=workspace_id,
+            target_id=account_id,
+            actor_id="gtm-radar",
+        )
+        await awaited(redis.rpush(PENDING_QUEUE, job.model_dump_json()))
+        queued += 1
+    if queued:
+        logger.info("GTM Radar queued %s scheduled check(s)", queued)
+    return queued
+
+
 async def run() -> None:
     """Consume bounded research workflow IDs from Redis.
 
@@ -117,7 +157,14 @@ async def run() -> None:
     processing = processing_queue(WORKER_NAME)
     try:
         await reclaim_orphaned_jobs(redis, processing)
+        next_watch = 0.0
         while True:
+            if monotonic() >= next_watch:
+                next_watch = monotonic() + WATCH_CHECK_SECONDS
+                try:
+                    await queue_due_checks(redis)
+                except Exception:  # noqa: BLE001 - the watch must never stop the queue
+                    logger.exception("Could not queue scheduled checks")
             try:
                 raw = await awaited(redis.blmove(
                     PENDING_QUEUE, processing, timeout=5, src="LEFT", dest="RIGHT"

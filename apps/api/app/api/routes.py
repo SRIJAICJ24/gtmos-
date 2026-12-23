@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Response
 
 from apps.api.app.api.dependencies import Principal, get_principal
 from apps.api.app.domain.models import (
@@ -19,6 +19,7 @@ from apps.api.app.domain.models import (
     AccountReviewUpdate,
     AccountOpportunityBrief,
     AuditEvent,
+    RadarBriefing,
     CampaignDraft,
     CampaignUpdate,
     FeedbackInput,
@@ -36,6 +37,7 @@ from apps.api.app.domain.models import (
 )
 from apps.api.app.config import settings
 from apps.api.app.repositories.fixture import repository
+from apps.api.app.services.briefing import build_briefing
 from apps.api.app.services.byoa import (
     product_mode_availability,
     validate_account_import,
@@ -410,6 +412,21 @@ def export_accounts(principal: Current) -> Response:
         content=output.getvalue(),
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=approved-accounts.csv"},
+    )
+
+
+@router.get("/briefing", response_model=RadarBriefing)
+def briefing(
+    principal: Current, days: Annotated[int, Query(ge=1, le=120)] = 30
+) -> RadarBriefing:
+    return build_briefing(
+        [
+            item
+            for item in repository.briefs.values()
+            if item.account.workspace_id == principal.workspace_id
+        ],
+        now=utc_now(),
+        days=days,
     )
 
 
